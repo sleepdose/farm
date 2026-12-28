@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="theme-color" content="#315c43"><title>Cozy Valley — Ферма</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="game">
+<header class="topbar">
+  <div class="brand"><span class="sun">☀</span><div><b>Cozy Valley</b><small id="season">Весна · День 1</small></div></div>
+  <div class="resources"><span>🪙 <b id="coins">80</b></span><span>⚡ <b id="energy">100</b></span></div>
+</header>
+<main class="scene-wrap">
+ <canvas id="world" width="480" height="640" aria-label="Игровой мир Cozy Valley"></canvas>
+ <div class="toast" id="toast"></div>
+ <div class="hint" id="hint">Подойди к грядке и нажми «Действие»</div>
+</main>
+<nav class="toolbar">
+ <div class="tools">
+  <button class="tool active" data-tool="hoe">⛏<small>Мотыга</small></button>
+  <button class="tool" data-tool="seed">🌱<small>Семена</small></button>
+  <button class="tool" data-tool="water">💧<small>Лейка</small></button>
+  <button class="tool" data-tool="hand">🖐<small>Сбор</small></button>
+ </div>
+ <div class="bottomrow">
+  <div class="dpad">
+   <button data-dir="up">▲</button><div><button data-dir="left">◀</button><button data-dir="down">▼</button><button data-dir="right">▶</button></div>
+  </div>
+  <div class="actions">
+   <button id="action" class="action">Действие</button>
+   <button id="bag">🎒 Рюкзак</button>
+   <button id="sleep">🌙 Новый день</button>
+  </div>
+ </div>
+</nav>
+</div>
+<div class="modal hidden" id="inventoryModal"><section class="panel"><button class="close" data-close>✕</button><h2>🎒 Рюкзак</h2><div id="inventory"></div><p class="muted">Урожай можно продать через торговую корзину у дома.</p><button id="sell" class="primary">Продать урожай</button></section></div>
+<div class="modal hidden" id="shopModal"><section class="panel"><button class="close" data-close>✕</button><h2>🧺 Торговая корзина</h2><p>Продай собранный урожай и получи монеты.</p><button id="sell2" class="primary">Продать всё</button></section></div>
+<script src="game.js"></script>
+</body></html>
