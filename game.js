@@ -29,7 +29,6 @@
     plots: {},
     keys: {},
     joystick: { x: 0, y: 0 },
-    sprinting: false,
     last: 0,
     toastTimer: 0,
     weather: "Ясно",
@@ -511,8 +510,7 @@
     const inputLength = Math.hypot(dx, dy);
     if (!inputLength) return;
     const length = Math.hypot(dx, dy);
-    const speed = state.sprinting || state.keys.sprint ? 175 : 115;
-    const scale = Math.min(1, inputLength) / length * speed * dt;
+    const scale = Math.min(1, inputLength) / length * 115 * dt;
     dx *= scale;
     dy *= scale;
     const nextX = state.x + dx;
@@ -740,11 +738,6 @@
     showShop();
   };
   document.getElementById("cropPreview").onclick = showInventory;
-  document.getElementById("run").onclick = event => {
-    state.sprinting = !state.sprinting;
-    event.currentTarget.setAttribute("aria-pressed", String(state.sprinting));
-    toast(state.sprinting ? "Бег включён 🏃" : "Обычная скорость");
-  };
   document.getElementById("sell").onclick = () => sell(true);
   document.getElementById("sell2").onclick = () => sell(false);
   document.querySelectorAll("[data-close]").forEach(button => {
@@ -773,7 +766,6 @@
       state.keys[movementKeys[event.key]] = true;
       event.preventDefault();
     }
-    if (event.key === "Shift") state.keys.sprint = true;
     if (event.key === "+" || event.key === "=") setCameraZoom(state.cameraZoom + 0.1);
     if (event.key === "-") setCameraZoom(state.cameraZoom - 0.1);
     if (event.key === " " || event.key === "Enter" || event.key.toLowerCase() === "e") {
@@ -785,7 +777,6 @@
   });
   window.addEventListener("keyup", event => {
     if (movementKeys[event.key]) state.keys[movementKeys[event.key]] = false;
-    if (event.key === "Shift") state.keys.sprint = false;
   });
   window.addEventListener("blur", () => {
     state.keys = {};
