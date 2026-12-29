@@ -3,6 +3,7 @@
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <meta name="theme-color" content="#315c43"><title>Cozy Valley — Ферма</title>
+<link rel="icon" href="data:,">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="stylesheet" href="style.css">
 </head>
@@ -10,33 +11,41 @@
 <div id="game">
 <header class="topbar">
   <div class="brand"><span class="sun">☀</span><div><b>Cozy Valley</b><small id="season">Весна · День 1</small></div></div>
-  <div class="resources"><span>🪙 <b id="coins">80</b></span><span>⚡ <b id="energy">100</b></span></div>
+  <div class="top-status"><span class="weather-chip" id="weather">☀ Ясно</span><div class="resources"><span>🪙 <b id="coins">80</b></span><span>⚡ <b id="energy">100</b></span></div></div>
 </header>
 <main class="scene-wrap">
  <canvas id="world" width="480" height="640" aria-label="Игровой мир Cozy Valley"></canvas>
+ <button class="crop-preview" id="cropPreview" aria-label="Открыть рюкзак и посмотреть выбранную культуру">
+   <span class="preview-icon" id="previewIcon">🥬</span>
+   <span class="preview-copy"><b id="previewName">Репа</b><small id="previewDetails">3 дня · 12 монет</small><span class="preview-progress"><i id="previewProgress"></i></span></span>
+   <span class="preview-arrow">›</span>
+ </button>
+ <div class="market-banner" id="marketEvent">🧺 Рынок недели</div>
  <div class="toast" id="toast"></div>
- <div class="hint" id="hint">Подойди к грядке и нажми «Действие»</div>
+ <div class="hint" id="hint">Собери 3 урожая · WASD / стрелки — движение</div>
 </main>
 <nav class="toolbar">
  <div class="tools">
-  <button class="tool active" data-tool="hoe">⛏<small>Мотыга</small></button>
-  <button class="tool" data-tool="seed">🌱<small>Семена</small></button>
-  <button class="tool" data-tool="water">💧<small>Лейка</small></button>
-  <button class="tool" data-tool="hand">🖐<small>Сбор</small></button>
+  <button class="tool active" data-tool="hoe" aria-label="Мотыга, клавиша 1">⛏<small>Мотыга <kbd>1</kbd></small></button>
+  <button class="tool" data-tool="seed" aria-label="Семена, клавиша 2">🌱<small>Семена <kbd>2</kbd></small></button>
+  <button class="tool" data-tool="water" aria-label="Лейка, клавиша 3">💧<small>Лейка <kbd>3</kbd></small></button>
+  <button class="tool" data-tool="hand" aria-label="Сбор, клавиша 4">🖐<small>Сбор <kbd>4</kbd></small></button>
  </div>
  <div class="bottomrow">
   <div class="dpad">
    <button data-dir="up">▲</button><div><button data-dir="left">◀</button><button data-dir="down">▼</button><button data-dir="right">▶</button></div>
+   <button id="run" class="run-toggle" aria-pressed="false">🏃 Бег</button>
   </div>
   <div class="actions">
-   <button id="action" class="action">Действие</button>
+   <button id="action" class="action">Действие <kbd>E</kbd></button>
    <button id="bag">🎒 Рюкзак</button>
+   <button id="shop">🧺 Магазин</button>
    <button id="sleep">🌙 Новый день</button>
   </div>
  </div>
 </nav>
 </div>
-<div class="modal hidden" id="inventoryModal"><section class="panel"><button class="close" data-close>✕</button><h2>🎒 Рюкзак</h2><div id="inventory"></div><p class="muted">Урожай можно продать через торговую корзину у дома.</p><button id="sell" class="primary">Продать урожай</button></section></div>
-<div class="modal hidden" id="shopModal"><section class="panel"><button class="close" data-close>✕</button><h2>🧺 Торговая корзина</h2><p>Продай собранный урожай и получи монеты.</p><button id="sell2" class="primary">Продать всё</button></section></div>
+<div class="modal hidden" id="inventoryModal"><section class="panel"><button class="close" data-close aria-label="Закрыть">✕</button><h2>🎒 Рюкзак</h2><div id="cropPicker" class="crop-picker" aria-label="Выбор культуры"></div><div id="inventory"></div><p class="muted">Урожай можно продать через торговую корзину у дома.</p><button id="sell" class="primary">Продать урожай</button></section></div>
+<div class="modal hidden" id="shopModal"><section class="panel"><button class="close" data-close aria-label="Закрыть">✕</button><h2>🧺 Магазин семян</h2><div id="seedShop" class="seed-shop"></div><p class="muted" id="forecast">Погода сегодня: ясно</p><button id="sell2" class="primary">Продать весь урожай</button></section></div>
 <script src="game.js"></script>
 </body></html>
