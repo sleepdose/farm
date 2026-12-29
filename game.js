@@ -7,12 +7,16 @@
   const H = 40;
   const T = 32;
   const DAY_DURATION = 60;
+  const CHICKEN_COUNT = 3;
+  const HUNGER_LIMIT = 70;
+  const HUNGER_RATE = 100 / (DAY_DURATION * 3);
   const saveKey = "cozy_valley_safari_v2";
+  const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
   const crops = {
-    turnip: { name: "Репа", seed: "turnip_seed", emoji: "🥬", days: 3, price: 12, seedPrice: 4, color: "#e5b53c" },
-    carrot: { name: "Морковь", seed: "carrot_seed", emoji: "🥕", days: 4, price: 19, seedPrice: 6, color: "#ed9144" },
-    strawberry: { name: "Клубника", seed: "strawberry_seed", emoji: "🍓", days: 5, price: 32, seedPrice: 9, color: "#e85d72" }
+    turnip: { name: "Репа", orderName: "репы", seed: "turnip_seed", emoji: "🥬", days: 3, price: 12, seedPrice: 4, color: "#e5b53c" },
+    carrot: { name: "Морковь", orderName: "моркови", seed: "carrot_seed", emoji: "🥕", days: 4, price: 19, seedPrice: 6, color: "#ed9144" },
+    strawberry: { name: "Клубника", orderName: "клубники", seed: "strawberry_seed", emoji: "🍓", days: 5, price: 32, seedPrice: 9, color: "#e85d72" }
   };
 
   const state = {
@@ -34,7 +38,8 @@
     weather: "Ясно",
     harvested: 0,
     questClaimed: false,
-    chickensFed: false
+    chickenHunger: Array(CHICKEN_COUNT).fill(0),
+    dailyOrder: null
   };
   let pendingPlotKey = null;
   let hoveredWorldCell = null;
@@ -46,6 +51,7 @@
   for (let y = 17; y < 22; y++) {
     for (let x = 17; x < 23; x++) plotCells.push([x, y]);
   }
+  const plotCellSet = new Set(plotCells.map(([x, y]) => plotKey(x, y)));
 
   function cameraView() {
     const scale = Math.min(canvas.width / 480, canvas.height / 640) * state.cameraZoom;
@@ -72,7 +78,7 @@
     for (let x = 2; x < W - 2; x++) {
       if (
         ((x * 17 + y * 31) % 23 === 0) &&
-        !plotCells.some(p => p[0] === x && p[1] === y) &&
+        !plotCellSet.has(plotKey(x, y)) &&
         !(x >= 16 && x <= 23 && y >= 14 && y <= 23)
       ) {
         trees.push([x, y]);
@@ -81,6 +87,13 @@
   }
   const treeCells = new Set(trees.map(([x, y]) => plotKey(x, y)));
   const marketCrops = Object.keys(crops);
+  const seasons = ["Весна", "Лето", "Осень", "Зима"];
+  const tilePalettes = [
+    ["#84c96f", "#8bd477", "#77bd66"],
+    ["#70c466", "#7dce6d", "#61b459"],
+    ["#b2b85f", "#c5bd68", "#a4a952"],
+    ["#c1dfd8", "#d4ebe4", "#b2d8d0"]
+  ];
 
   const sites = [
     [7, 7, "⌂"],
@@ -105,7 +118,26 @@
       state.weather = typeof saved.weather === "string" ? saved.weather : state.weather;
       state.harvested = Number.isFinite(saved.harvested) ? saved.harvested : 0;
       state.questClaimed = Boolean(saved.questClaimed);
-      state.chickensFed = Boolean(saved.chickensFed);
+      state.chickenHunger = state.chickenHunger.map((hunger, index) =>
+        Number.isFinite(saved.chickenHunger?.[index])
+          ? Math.max(0, Math.min(100, saved.chickenHunger[index]))
+          : hunger
+      );
+      if (saved.dailyOrder && crops[saved.dailyOrder.crop]) {
+        const target = Number.isFinite(saved.dailyOrder.target)
+          ? Math.max(1, Math.min(20, Math.floor(saved.dailyOrder.target)))
+          : 2;
+        const progress = Number.isFinite(saved.dailyOrder.progress)
+          ? Math.max(0, Math.min(target, Math.floor(saved.dailyOrder.progress)))
+          : 0;
+        state.dailyOrder = {
+          crop: saved.dailyOrder.crop,
+          target,
+          progress,
+          reward: Number.isFinite(saved.dailyOrder.reward) ? Math.max(0, saved.dailyOrder.reward) : 20,
+          completed: Boolean(saved.dailyOrder.completed) || progress >= target
+        };
+      }
       Object.assign(state.inventory, saved.inventory || {});
       for (const [key, value] of Object.entries(saved.plots || {})) {
         if (value && typeof value === "object") {
@@ -174,6 +206,22 @@
     return true;
   }
 
+  function createDailyOrder(day) {
+    const cropIds = Object.keys(crops);
+    const crop = cropIds[(day - 1) % cropIds.length];
+    return {
+      crop,
+      target: 2,
+      progress: 0,
+      reward: 20 + Math.min(30, Math.floor((day - 1) / 7) * 3),
+      completed: false
+    };
+  }
+
+  function seasonIndex(day = state.day) {
+    return Math.floor((day - 1) / 28) % seasons.length;
+  }
+
   function nearChickenCoop() {
     const [x, y] = cellAt(state.x, state.y);
     return x >= 24 && x <= 32 && y >= 14 && y <= 23;
@@ -184,8 +232,8 @@
       toast("Подойди к курятнику, чтобы покормить кур.");
       return;
     }
-    if (state.chickensFed) {
-      toast("Куры уже накормлены на сегодня.");
+    if (Math.max(...state.chickenHunger) < 20) {
+      toast("Куры пока сыты. Следи за шкалами над ними.");
       return;
     }
     if ((state.inventory.feed || 0) < 1) {
@@ -193,10 +241,10 @@
       return;
     }
     state.inventory.feed--;
-    state.chickensFed = true;
+    state.chickenHunger.fill(0);
     updateUI();
     save();
-    toast("Куры накормлены! Завтра будет 3 яйца 🐔");
+    toast("Куры накормлены! Они будут сыты ещё несколько игровых дней 🐔");
   }
 
   function interactPlot(plot) {
@@ -214,19 +262,30 @@
     }
     const crop = crops[p.crop];
     if (p.growth >= crop.days) {
-      state.inventory[p.crop] = (state.inventory[p.crop] || 0) + 1;
+      const cropId = p.crop;
+      state.inventory[cropId] = (state.inventory[cropId] || 0) + 1;
       state.harvested++;
       p.crop = null;
       p.growth = 0;
       p.watered = false;
+      const rewards = [];
+      if (state.dailyOrder.crop === cropId) {
+        state.dailyOrder.progress = Math.min(state.dailyOrder.target, state.dailyOrder.progress + 1);
+        if (state.dailyOrder.progress >= state.dailyOrder.target && !state.dailyOrder.completed) {
+          state.dailyOrder.completed = true;
+          state.coins += state.dailyOrder.reward;
+          rewards.push(`заказ выполнен: +${state.dailyOrder.reward} 🪙`);
+        }
+      }
       const completedQuest = state.harvested >= 3 && !state.questClaimed;
       if (completedQuest) {
         state.questClaimed = true;
         state.coins += 25;
+        rewards.push("цель выполнена: +25 🪙");
       }
       updateUI();
       save();
-      toast(completedQuest ? `Урожай ${crop.name}! Цель выполнена: +25 монет 🎉` : `Урожай: ${crop.name}! 🌾`);
+      toast(`Урожай: ${crop.name}! ${rewards.length ? rewards.join(" · ") : "🌾"}`);
       return;
     }
     if (!p.watered) {
@@ -238,19 +297,6 @@
       return;
     }
     toast(`${crop.name}: рост ${p.growth}/${crop.days} дней. Уже полито сегодня.`);
-  }
-
-  function act() {
-    if (nearChickenCoop()) {
-      feedChickens();
-      return;
-    }
-    const plot = nearPlot();
-    if (!plot) {
-      toast("Нажми на грядку, курятник или торговую лавку.");
-      return;
-    }
-    interactPlot(plot);
   }
 
   function worldCellFromPointer(event) {
@@ -303,21 +349,32 @@
     state.dayElapsed = 0;
     state.lastCountdown = null;
     state.energy = 100;
-    const roll = (state.day * 7) % 5;
-    state.weather = roll === 0 ? "Дождь" : roll === 1 ? "Ветер" : "Ясно";
+    const weatherBySeason = [
+      ["Ясно", "Дождь", "Ветер"],
+      ["Ясно", "Жара", "Дождь"],
+      ["Ясно", "Дождь", "Ветер"],
+      ["Ясно", "Ветер", "Снег"]
+    ];
+    const weatherOptions = weatherBySeason[seasonIndex()];
+    state.weather = weatherOptions[Math.floor(Math.random() * weatherOptions.length)];
     for (const plot of Object.values(state.plots)) {
-      if (plot.crop && (plot.watered || state.weather === "Дождь")) plot.growth++;
+      if (plot.crop && (plot.watered || state.weather === "Дождь" || state.weather === "Снег")) plot.growth++;
       plot.watered = false;
     }
-    const laidEggs = state.chickensFed;
+    const laidEggs = state.chickenHunger.filter(hunger => hunger < HUNGER_LIMIT).length;
     if (laidEggs) {
-      state.inventory.egg = (state.inventory.egg || 0) + 3;
+      state.inventory.egg = (state.inventory.egg || 0) + laidEggs;
     }
-    state.chickensFed = false;
+    state.dailyOrder = createDailyOrder(state.day);
     updateUI();
     save();
-    const chickenMessage = laidEggs ? "Куры снесли 3 яйца 🥚" : "Покорми кур у курятника, чтобы они снесли яйца.";
-    toast(state.weather === "Дождь" ? `Доброе утро! Дождь полил грядки. ${chickenMessage} 🌧` : `Доброе утро! ${chickenMessage}`);
+    const chickenMessage = laidEggs
+      ? `Куры снесли ${laidEggs} ${laidEggs === 1 ? "яйцо" : "яйца"} 🥚`
+      : "Куры проголодались и не снесли яйца.";
+    const weatherMessage = state.weather === "Дождь" || state.weather === "Снег"
+      ? `${state.weather} помог урожаю расти.`
+      : `Сегодня: ${state.weather.toLowerCase()}.`;
+    toast(`Новый день! ${weatherMessage} ${chickenMessage}`);
   }
 
   function featuredCrop() {
@@ -327,10 +384,10 @@
   function updateUI() {
     document.getElementById("coins").textContent = state.coins;
     document.getElementById("energy").textContent = state.energy;
-    const season = state.day <= 28 ? "Весна" : state.day <= 56 ? "Лето" : state.day <= 84 ? "Осень" : "Зима";
-    document.getElementById("season").textContent = `${season} · День ${state.day}`;
+    document.getElementById("season").textContent = `${seasons[seasonIndex()]} · День ${state.day}`;
     updateDayTimer();
-    document.getElementById("weather").textContent = `${state.weather === "Дождь" ? "🌧" : state.weather === "Ветер" ? "🍃" : "☀"} ${state.weather}`;
+    const weatherIcons = { Дождь: "🌧", Ветер: "🍃", Снег: "❄️", Жара: "☀️", Ясно: "☀️" };
+    document.getElementById("weather").textContent = `${weatherIcons[state.weather] || "☀️"} ${state.weather}`;
     document.getElementById("zoomLevel").textContent = `${Math.round(state.cameraZoom * 100)}%`;
     const cropId = state.selectedCrop;
     const crop = crops[cropId];
@@ -345,11 +402,13 @@
       `${bestGrowth ? `${Math.min(bestGrowth, crop.days)}/${crop.days}` : crop.days} дн. · ${previewPrice} 🪙 · семян ${state.inventory[crop.seed] || 0}`;
     document.getElementById("previewProgress").style.width = `${Math.min(100, (bestGrowth / crop.days) * 100)}%`;
     const featured = crops[featuredCrop()];
-    document.getElementById("marketEvent").textContent = `🧺 Рынок недели · ${featured.emoji} ${featured.name} продаётся на 50% дороже`;
+    document.getElementById("marketEvent").textContent = `🧺 Рынок: ${featured.emoji} ${featured.name} +50%`;
+    const orderCrop = crops[state.dailyOrder.crop];
+    document.getElementById("dailyOrder").textContent = state.dailyOrder.completed
+      ? `✅ Заказ выполнен · +${state.dailyOrder.reward} 🪙`
+      : `📜 Собери ${state.dailyOrder.target} ${orderCrop.orderName} · ${state.dailyOrder.progress}/${state.dailyOrder.target} · +${state.dailyOrder.reward} 🪙`;
     document.getElementById("hint").textContent =
       state.questClaimed ? "Цель готова · тапни грядку, кур или лавку" : `Урожай ${state.harvested}/3 · тапни грядку, кур или лавку`;
-    document.getElementById("action").innerHTML =
-      nearChickenCoop() ? `🐔 ${state.chickensFed ? "Куры накормлены" : "Покормить кур"} <kbd>E</kbd>` : `Действие <kbd>E</kbd>`;
     document.getElementById("forecast").textContent = `Погода сегодня: ${state.weather.toLowerCase()}`;
   }
 
@@ -359,33 +418,86 @@
     const seconds = remaining % 60;
     document.getElementById("dayTimer").textContent =
       `Новый день через ${String(minutes).padStart(2, "0")}:${String(seconds).padStart(2, "0")}`;
+    updateAnimalStatus();
     state.lastCountdown = remaining;
   }
 
-  function drawTile(x, y, sx, sy) {
-    ctx.fillStyle = (x + y) % 2 ? "#84c96f" : "#8bd477";
+  function updateAnimalStatus() {
+    const hungriest = Math.max(...state.chickenHunger);
+    const hungryCount = state.chickenHunger.filter(hunger => hunger >= HUNGER_LIMIT).length;
+    if (hungryCount) {
+      document.getElementById("animalStatus").textContent =
+        `⚠️ ${hungryCount}/${CHICKEN_COUNT} голодны · яиц ${CHICKEN_COUNT - hungryCount}/день`;
+      return;
+    }
+    const seconds = Math.ceil((HUNGER_LIMIT - hungriest) / HUNGER_RATE);
+    const minutes = Math.floor(seconds / 60);
+    const remainder = seconds % 60;
+    document.getElementById("animalStatus").textContent =
+      `🐔 Кормить через ${String(minutes).padStart(2, "0")}:${String(remainder).padStart(2, "0")}`;
+  }
+
+  function drawTile(x, y, sx, sy, palette, currentSeason) {
+    const [grassA, grassB, grassDetail] = palette;
+    ctx.fillStyle = (x + y) % 2 ? grassA : grassB;
     ctx.fillRect(sx, sy, T, T);
-    ctx.fillStyle = "#77bd66";
+    ctx.fillStyle = grassDetail;
     ctx.fillRect(sx + ((x * 7 + y * 3) % 23), sy + ((y * 11 + x) % 24), 2, 2);
     if ((x * 13 + y * 7) % 17 === 0) {
-      ctx.fillStyle = "#f4e7a4";
+      ctx.fillStyle = currentSeason === 3 ? "#ffffff" : currentSeason === 2 ? "#d28d4c" : "#f4e7a4";
       ctx.fillRect(sx + 15, sy + 10, 3, 3);
     }
   }
 
-  function drawTree(x, y, sx, sy) {
+  function drawTree(x, y, sx, sy, winter) {
     ctx.fillStyle = "#775239";
     ctx.fillRect(sx + 13, sy + 15, 7, 17);
-    ctx.fillStyle = "#39734b";
+    ctx.fillStyle = winter ? "#739c91" : "#39734b";
     ctx.fillRect(sx + 3, sy + 3, 27, 22);
-    ctx.fillStyle = "#4e9658";
+    ctx.fillStyle = winter ? "#d8ebe4" : "#4e9658";
     ctx.fillRect(sx + 7, sy, 19, 23);
-    ctx.fillStyle = "#72b96a";
+    ctx.fillStyle = winter ? "#f1f8f2" : "#72b96a";
     ctx.fillRect(sx + 8, sy + 4, 7, 6);
+  }
+
+  function drawWeather(vw, vh) {
+    if (reducedMotion) return;
+    const time = performance.now() / 1000;
+    if (state.weather === "Дождь") {
+      ctx.strokeStyle = "#d9f1ff99";
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      for (let i = 0; i < 32; i++) {
+        const x = (i * 73 + time * 90) % vw;
+        const y = (i * 47 + time * 210) % vh;
+        ctx.moveTo(x, y);
+        ctx.lineTo(x - 3, y + 9);
+      }
+      ctx.stroke();
+    } else if (state.weather === "Снег") {
+      ctx.fillStyle = "#ffffffb8";
+      for (let i = 0; i < 24; i++) {
+        const x = (i * 67 + Math.sin(time + i) * 12) % vw;
+        const y = (i * 53 + time * 23) % vh;
+        ctx.fillRect(x, y, 3, 3);
+      }
+    } else if (state.weather === "Жара") {
+      ctx.fillStyle = "#ffd26a0d";
+      ctx.fillRect(0, 0, vw, vh);
+    } else if (state.weather === "Ветер") {
+      ctx.fillStyle = "#e9f4b8aa";
+      for (let i = 0; i < 16; i++) {
+        const x = (i * 61 + time * 54) % vw;
+        const y = (i * 39 + Math.sin(time + i) * 9) % vh;
+        ctx.fillRect(x, y, 5, 2);
+      }
+    }
   }
 
   function draw() {
     const { scale, viewWidth: vw, viewHeight: vh, cameraX: camX, cameraY: camY } = cameraView();
+    const currentSeason = seasonIndex();
+    const palette = tilePalettes[currentSeason];
     ctx.setTransform(scale, 0, 0, scale, 0, 0);
     ctx.clearRect(0, 0, vw, vh);
 
@@ -393,7 +505,7 @@
       for (let x = Math.floor(camX / T); x <= Math.ceil((camX + vw) / T); x++) {
         const sx = x * T - camX;
         const sy = y * T - camY;
-        drawTile(x, y, sx, sy);
+        drawTile(x, y, sx, sy, palette, currentSeason);
         const plot = state.plots[plotKey(x, y)];
         if (plot) {
           ctx.fillStyle = "#95613e";
@@ -402,11 +514,17 @@
           for (let i = 0; i < 3; i++) ctx.fillRect(sx + 5, sy + 8 + i * 7, 22, 2);
           if (plot.crop) {
             const crop = crops[plot.crop];
+            const stage = Math.min(1, plot.growth / crop.days);
             ctx.fillStyle = "#3c8b4e";
-            ctx.fillRect(sx + 13, sy + 13, 5, 9);
+            ctx.fillRect(sx + 14, sy + 13 - stage * 5, 4, 9 + stage * 5);
             ctx.fillStyle = crop.color;
-            ctx.fillRect(sx + 8, sy + 7, 14, 9);
-            if (plot.growth >= crop.days) ctx.fillRect(sx + 6, sy + 3, 18, 8);
+            const leafSize = 5 + Math.round(stage * 5);
+            ctx.fillRect(sx + 9 - stage * 2, sy + 8 - stage * 4, leafSize, leafSize);
+            ctx.fillRect(sx + 17, sy + 10 - stage * 3, leafSize, leafSize);
+            if (plot.growth >= crop.days) {
+              ctx.fillStyle = "#fff4b8";
+              ctx.fillRect(sx + 13, sy + 3, 5, 4);
+            }
           }
           if (plot.watered) {
             ctx.fillStyle = "#77c8e8";
@@ -419,7 +537,7 @@
     for (const [x, y] of trees) {
       const sx = x * T - camX;
       const sy = y * T - camY;
-      if (sx > -40 && sy > -40 && sx < vw && sy < vh) drawTree(x, y, sx, sy);
+      if (sx > -40 && sy > -40 && sx < vw && sy < vh) drawTree(x, y, sx, sy, currentSeason === 3);
     }
 
     const hx = 18 * T - camX;
@@ -440,9 +558,15 @@
     ctx.strokeStyle = "#f0dfb0";
     ctx.lineWidth = 4;
     ctx.strokeRect(fx, fy, 6 * T, 7 * T);
-    for (const [x, y] of [[26, 17], [29, 19], [27, 21]]) {
+    for (const [index, [x, y]] of [[26, 17], [29, 19], [27, 21]].entries()) {
       const cx = x * T - camX;
-      const cy = y * T - camY;
+      const bob = reducedMotion ? 0 : Math.sin(performance.now() / 180 + x) * 1.5;
+      const cy = y * T - camY + bob;
+      const hunger = state.chickenHunger[index];
+      ctx.fillStyle = "#294330a8";
+      ctx.fillRect(cx + 4, cy + 3, 24, 4);
+      ctx.fillStyle = hunger >= HUNGER_LIMIT ? "#d86150" : hunger >= 40 ? "#e4b54e" : "#75b267";
+      ctx.fillRect(cx + 5, cy + 4, 22 * (1 - hunger / 100), 2);
       ctx.fillStyle = "#fffaf0";
       ctx.fillRect(cx + 7, cy + 10, 17, 12);
       ctx.fillStyle = "#e8a94b";
@@ -487,6 +611,7 @@
       ctx.lineWidth = 2;
       ctx.strokeRect(hoveredWorldCell[0] * T - camX + 2, hoveredWorldCell[1] * T - camY + 2, 28, 28);
     }
+    drawWeather(vw, vh);
     ctx.setTransform(1, 0, 0, 1, 0, 0);
   }
 
@@ -500,7 +625,6 @@
   }
 
   function move(dt) {
-    const wasNearCoop = nearChickenCoop();
     let dx = (state.keys.right ? 1 : 0) - (state.keys.left ? 1 : 0);
     let dy = (state.keys.down ? 1 : 0) - (state.keys.up ? 1 : 0);
     if (Math.hypot(state.joystick.x, state.joystick.y) > 0) {
@@ -517,13 +641,15 @@
     const nextY = state.y + dy;
     if (!isBlocked(nextX, state.y)) state.x = nextX;
     if (!isBlocked(state.x, nextY)) state.y = nextY;
-    if (wasNearCoop !== nearChickenCoop()) updateUI();
   }
 
   function loop(time) {
     const dt = Math.min(0.04, (time - state.last) / 1000 || 0);
     state.last = time;
     move(dt);
+    for (let i = 0; i < state.chickenHunger.length; i++) {
+      state.chickenHunger[i] = Math.min(100, state.chickenHunger[i] + HUNGER_RATE * (0.95 + i * 0.05) * dt);
+    }
     state.dayElapsed += dt;
     if (state.dayElapsed >= DAY_DURATION) {
       nextDay();
@@ -727,7 +853,6 @@
     joystick.addEventListener(eventName, resetJoystick);
   });
 
-  document.getElementById("action").onclick = act;
   document.getElementById("skipDay").onclick = nextDay;
   document.getElementById("zoomIn").onclick = () => setCameraZoom(state.cameraZoom + 0.1);
   document.getElementById("zoomOut").onclick = () => setCameraZoom(state.cameraZoom - 0.1);
@@ -768,10 +893,6 @@
     }
     if (event.key === "+" || event.key === "=") setCameraZoom(state.cameraZoom + 0.1);
     if (event.key === "-") setCameraZoom(state.cameraZoom - 0.1);
-    if (event.key === " " || event.key === "Enter" || event.key.toLowerCase() === "e") {
-      event.preventDefault();
-      act();
-    }
     if (event.key.toLowerCase() === "b") showInventory();
     if (event.key.toLowerCase() === "m") showShop();
   });
@@ -788,6 +909,7 @@
   window.addEventListener("beforeunload", save);
 
   load();
+  state.dailyOrder ||= createDailyOrder(state.day);
   for (const [x, y] of plotCells) {
     const key = plotKey(x, y);
     if (!state.plots[key]) state.plots[key] = { tilled: true, crop: null, growth: 0, watered: false };
