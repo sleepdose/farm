@@ -22,9 +22,10 @@
     day: 1,
     tool: "hoe",
     selectedCrop: "turnip",
-    inventory: { turnip_seed: 8, turnip: 0, carrot_seed: 0, carrot: 0, strawberry_seed: 0, strawberry: 0 },
+    inventory: { turnip_seed: 8, turnip: 0, carrot_seed: 0, carrot: 0, strawberry_seed: 0, strawberry: 0, egg: 0 },
     plots: {},
     keys: {},
+    sprinting: false,
     last: 0,
     toastTimer: 0,
     weather: "Ясно",
@@ -57,6 +58,8 @@
       }
     }
   }
+  const treeCells = new Set(trees.map(([x, y]) => plotKey(x, y)));
+  const marketCrops = Object.keys(crops);
 
   const sites = [
     [7, 7, "⌂"],
@@ -231,9 +234,14 @@
       if (plot.crop && (plot.watered || state.weather === "Дождь")) plot.growth++;
       plot.watered = false;
     }
+    state.inventory.egg = (state.inventory.egg || 0) + 1;
     updateUI();
     save();
-    toast(state.weather === "Дождь" ? "Доброе утро! Дождь полил грядки 🌧" : `Доброе утро! День ${state.day}`);
+    toast(state.weather === "Дождь" ? "Доброе утро! Дождь полил грядки, курица снесла яйцо 🌧🥚" : "Доброе утро! Курица снесла яйцо 🥚");
+  }
+
+  function featuredCrop() {
+    return marketCrops[Math.floor((state.day - 1) / 7) % marketCrops.length];
   }
 
   function updateUI() {
@@ -241,6 +249,21 @@
     document.getElementById("energy").textContent = state.energy;
     const season = state.day <= 28 ? "Весна" : state.day <= 56 ? "Лето" : state.day <= 84 ? "Осень" : "Зима";
     document.getElementById("season").textContent = `${season} · День ${state.day}`;
+    document.getElementById("weather").textContent = `${state.weather === "Дождь" ? "🌧" : state.weather === "Ветер" ? "🍃" : "☀"} ${state.weather}`;
+    const cropId = state.selectedCrop;
+    const crop = crops[cropId];
+    let bestGrowth = 0;
+    for (const plot of Object.values(state.plots)) {
+      if (plot.crop === cropId) bestGrowth = Math.max(bestGrowth, plot.growth);
+    }
+    document.getElementById("previewIcon").textContent = crop.emoji;
+    document.getElementById("previewName").textContent = crop.name;
+    const previewPrice = crop.price * (cropId === featuredCrop() ? 1.5 : 1);
+    document.getElementById("previewDetails").textContent =
+      `${bestGrowth ? `${Math.min(bestGrowth, crop.days)}/${crop.days}` : crop.days} дн. · ${previewPrice} 🪙 · семян ${state.inventory[crop.seed] || 0}`;
+    document.getElementById("previewProgress").style.width = `${Math.min(100, (bestGrowth / crop.days) * 100)}%`;
+    const featured = crops[featuredCrop()];
+    document.getElementById("marketEvent").textContent = `🧺 Рынок недели · ${featured.emoji} ${featured.name} продаётся на 50% дороже`;
     document.getElementById("hint").textContent =
       state.questClaimed ? "Цель выполнена — собирай и продавай урожай" : `Цель: собрать 3 растения (${state.harvested}/3)`;
     document.getElementById("forecast").textContent = `Погода сегодня: ${state.weather.toLowerCase()}`;
@@ -368,7 +391,7 @@
   function isBlocked(x, y) {
     if (x < T || y < T || x > W * T - T || y > H * T - T) return true;
     const [cx, cy] = cellAt(x, y);
-    if (trees.some(([tx, ty]) => tx === cx && ty === cy)) return true;
+    if (treeCells.has(plotKey(cx, cy))) return true;
     if (cx >= 17 && cx <= 23 && cy >= 14 && cy <= 18) return true;
     if (cx >= 25 && cx <= 31 && cy >= 15 && cy <= 22) return true;
     return false;
@@ -379,8 +402,9 @@
     let dy = (state.keys.down ? 1 : 0) - (state.keys.up ? 1 : 0);
     if (!dx && !dy) return;
     const length = Math.hypot(dx, dy);
-    dx = (dx / length) * 115 * dt;
-    dy = (dy / length) * 115 * dt;
+    const speed = state.sprinting || state.keys.sprint ? 175 : 115;
+    dx = (dx / length) * speed * dt;
+    dy = (dy / length) * speed * dt;
     const nextX = state.x + dx;
     const nextY = state.y + dy;
     if (!isBlocked(nextX, state.y)) state.x = nextX;
@@ -414,7 +438,8 @@
       carrot_seed: "Семена моркови",
       carrot: "Морковь",
       strawberry_seed: "Семена клубники",
-      strawberry: "Клубника"
+      strawberry: "Клубника",
+      egg: "Яйцо"
     };
     for (const [id, count] of Object.entries(state.inventory)) {
       const row = document.createElement("div");
@@ -466,9 +491,13 @@
     let total = 0;
     for (const [id, crop] of Object.entries(crops)) {
       const count = state.inventory[id] || 0;
-      total += count * crop.price;
+      const marketMultiplier = id === featuredCrop() ? 1.5 : 1;
+      total += Math.floor(count * crop.price * marketMultiplier);
       state.inventory[id] = 0;
     }
+    const eggs = state.inventory.egg || 0;
+    total += eggs * 8;
+    state.inventory.egg = 0;
     if (!total) {
       toast("Пока нечего продавать.");
       return;
@@ -480,11 +509,19 @@
     toast(`Продано на ${total} монет!`);
   }
 
+  function chooseTool(tool) {
+    document.querySelectorAll(".tool").forEach(button => {
+      const active = button.dataset.tool === tool;
+      button.classList.toggle("active", active);
+      button.setAttribute("aria-pressed", String(active));
+    });
+    state.tool = tool;
+    save();
+  }
+
   document.querySelectorAll(".tool").forEach(button => {
     button.addEventListener("click", () => {
-      document.querySelectorAll(".tool").forEach(item => item.classList.remove("active"));
-      button.classList.add("active");
-      state.tool = button.dataset.tool;
+      chooseTool(button.dataset.tool);
       if (state.tool === "seed") {
         toast(`Семена: ${crops[state.selectedCrop].name}`);
       }
@@ -509,6 +546,12 @@
   document.getElementById("sleep").onclick = nextDay;
   document.getElementById("bag").onclick = showInventory;
   document.getElementById("shop").onclick = showShop;
+  document.getElementById("cropPreview").onclick = showInventory;
+  document.getElementById("run").onclick = event => {
+    state.sprinting = !state.sprinting;
+    event.currentTarget.setAttribute("aria-pressed", String(state.sprinting));
+    toast(state.sprinting ? "Бег включён 🏃" : "Обычная скорость");
+  };
   document.getElementById("sell").onclick = () => sell(true);
   document.getElementById("sell2").onclick = () => sell(false);
   document.querySelectorAll("[data-close]").forEach(button => {
@@ -520,25 +563,41 @@
     });
   });
 
+  const movementKeys = {
+    ArrowUp: "up", w: "up", W: "up",
+    ArrowDown: "down", s: "down", S: "down",
+    ArrowLeft: "left", a: "left", A: "left",
+    ArrowRight: "right", d: "right", D: "right"
+  };
+
   window.addEventListener("keydown", event => {
-    const map = {
-      ArrowUp: "up", w: "up", W: "up",
-      ArrowDown: "down", s: "down", S: "down",
-      ArrowLeft: "left", a: "left", A: "left",
-      ArrowRight: "right", d: "right", D: "right"
-    };
-    if (map[event.key]) {
-      state.keys[map[event.key]] = true;
+    const openModal = document.querySelector(".modal:not(.hidden)");
+    if (openModal) {
+      if (event.key === "Escape") openModal.classList.add("hidden");
+      return;
+    }
+    if (movementKeys[event.key]) {
+      state.keys[movementKeys[event.key]] = true;
       event.preventDefault();
     }
-    if (event.key === " " || event.key === "Enter") {
+    if (event.key === "Shift") state.keys.sprint = true;
+    if (event.key === " " || event.key === "Enter" || event.key.toLowerCase() === "e") {
       event.preventDefault();
       act();
     }
+    const toolNumber = Number(event.key);
+    const tools = ["hoe", "seed", "water", "hand"];
+    if (toolNumber >= 1 && toolNumber <= tools.length) chooseTool(tools[toolNumber - 1]);
+    if (event.key.toLowerCase() === "b") showInventory();
+    if (event.key.toLowerCase() === "m") showShop();
+    if (event.key.toLowerCase() === "n") nextDay();
   });
   window.addEventListener("keyup", event => {
-    const map = { ArrowUp: "up", w: "up", W: "up", ArrowDown: "down", s: "down", S: "down", ArrowLeft: "left", a: "left", A: "left", ArrowRight: "right", d: "right", D: "right" };
-    if (map[event.key]) state.keys[map[event.key]] = false;
+    if (movementKeys[event.key]) state.keys[movementKeys[event.key]] = false;
+    if (event.key === "Shift") state.keys.sprint = false;
+  });
+  window.addEventListener("blur", () => {
+    state.keys = {};
   });
   document.addEventListener("visibilitychange", () => {
     if (document.hidden) save();
@@ -550,6 +609,7 @@
     const key = plotKey(x, y);
     if (!state.plots[key]) state.plots[key] = { tilled: true, crop: null, growth: 0, watered: false };
   }
+  chooseTool(state.tool);
   updateUI();
   resize();
   window.addEventListener("resize", resize);
