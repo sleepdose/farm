@@ -3,6 +3,7 @@
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <meta name="theme-color" content="#315c43"><title>Cozy Valley — Ферма</title>
+<link rel="icon" href="data:,">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="stylesheet" href="style.css">
 </head>
@@ -31,12 +32,13 @@
   <div class="actions">
    <button id="action" class="action">Действие</button>
    <button id="bag">🎒 Рюкзак</button>
+    <button id="shop">🧺 Магазин</button>
    <button id="sleep">🌙 Новый день</button>
   </div>
  </div>
 </nav>
 </div>
-<div class="modal hidden" id="inventoryModal"><section class="panel"><button class="close" data-close>✕</button><h2>🎒 Рюкзак</h2><div id="inventory"></div><p class="muted">Урожай можно продать через торговую корзину у дома.</p><button id="sell" class="primary">Продать урожай</button></section></div>
-<div class="modal hidden" id="shopModal"><section class="panel"><button class="close" data-close>✕</button><h2>🧺 Торговая корзина</h2><p>Продай собранный урожай и получи монеты.</p><button id="sell2" class="primary">Продать всё</button></section></div>
+<div class="modal hidden" id="inventoryModal"><section class="panel"><button class="close" data-close aria-label="Закрыть">✕</button><h2>🎒 Рюкзак</h2><div id="cropPicker" class="crop-picker" aria-label="Выбор культуры"></div><div id="inventory"></div><p class="muted">Урожай можно продать через торговую корзину у дома.</p><button id="sell" class="primary">Продать урожай</button></section></div>
+<div class="modal hidden" id="shopModal"><section class="panel"><button class="close" data-close aria-label="Закрыть">✕</button><h2>🧺 Магазин семян</h2><div id="seedShop" class="seed-shop"></div><p class="muted" id="forecast">Погода сегодня: ясно</p><button id="sell2" class="primary">Продать весь урожай</button></section></div>
 <script src="game.js"></script>
 </body></html>
