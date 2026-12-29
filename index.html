@@ -10,8 +10,8 @@
 <body>
 <div id="game">
 <header class="topbar">
-  <div class="brand"><span class="sun">☀</span><div><b>Cozy Valley</b><small id="season">Весна · День 1</small></div></div>
-  <div class="top-status"><span class="weather-chip" id="weather">☀ Ясно</span><div class="resources"><span>🪙 <b id="coins">80</b></span><span>⚡ <b id="energy">100</b></span></div></div>
+  <div class="brand"><span class="sun">☀</span><div><b>Cozy Valley</b><small id="season">Весна · День 1</small><small id="dayTimer">Новый день через 01:00</small></div></div>
+  <div class="top-status"><span class="weather-chip" id="weather">☀ Ясно</span><div class="resources"><span>🪙 <b id="coins">80</b></span><span>⚡ <b id="energy">100</b></span></div><button id="skipDay" class="debug-day" title="Тест: пропустить день" aria-label="Тест: пропустить день">⏭</button></div>
 </header>
 <main class="scene-wrap">
  <canvas id="world" width="480" height="640" aria-label="Игровой мир Cozy Valley"></canvas>
@@ -22,7 +22,7 @@
  </button>
  <div class="market-banner" id="marketEvent">🧺 Рынок недели</div>
  <div class="toast" id="toast"></div>
- <div class="hint" id="hint">Собери 3 урожая · WASD / стрелки — движение</div>
+ <div class="hint" id="hint">Собери 3 урожая · WASD или джойстик — движение</div>
 </main>
 <nav class="toolbar">
  <div class="tools">
@@ -32,15 +32,16 @@
   <button class="tool" data-tool="hand" aria-label="Сбор, клавиша 4">🖐<small>Сбор <kbd>4</kbd></small></button>
  </div>
  <div class="bottomrow">
-  <div class="dpad">
-   <button data-dir="up">▲</button><div><button data-dir="left">◀</button><button data-dir="down">▼</button><button data-dir="right">▶</button></div>
+  <div class="movement-controls">
+   <div id="joystick" class="joystick" role="application" aria-label="Виртуальный джойстик для движения">
+    <span class="joystick-thumb" id="joystickThumb"></span>
+   </div>
    <button id="run" class="run-toggle" aria-pressed="false">🏃 Бег</button>
   </div>
   <div class="actions">
    <button id="action" class="action">Действие <kbd>E</kbd></button>
    <button id="bag">🎒 Рюкзак</button>
    <button id="shop">🧺 Магазин</button>
-   <button id="sleep">🌙 Новый день</button>
   </div>
  </div>
 </nav>

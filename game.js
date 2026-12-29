@@ -6,6 +6,7 @@
   const W = 40;
   const H = 40;
   const T = 32;
+  const DAY_DURATION = 60;
   const saveKey = "cozy_valley_safari_v2";
 
   const crops = {
@@ -20,17 +21,21 @@
     coins: 80,
     energy: 100,
     day: 1,
+    dayElapsed: 0,
+    lastCountdown: null,
     tool: "hoe",
     selectedCrop: "turnip",
-    inventory: { turnip_seed: 8, turnip: 0, carrot_seed: 0, carrot: 0, strawberry_seed: 0, strawberry: 0, egg: 0 },
+    inventory: { turnip_seed: 8, turnip: 0, carrot_seed: 0, carrot: 0, strawberry_seed: 0, strawberry: 0, egg: 0, feed: 2 },
     plots: {},
     keys: {},
+    joystick: { x: 0, y: 0 },
     sprinting: false,
     last: 0,
     toastTimer: 0,
     weather: "Ясно",
     harvested: 0,
-    questClaimed: false
+    questClaimed: false,
+    chickensFed: false
   };
 
   const plotCells = [];
@@ -76,6 +81,7 @@
       state.coins = Number.isFinite(saved.coins) ? saved.coins : state.coins;
       state.energy = Number.isFinite(saved.energy) ? Math.max(0, Math.min(100, saved.energy)) : state.energy;
       state.day = Number.isFinite(saved.day) ? Math.max(1, saved.day) : state.day;
+      state.dayElapsed = Number.isFinite(saved.dayElapsed) ? Math.max(0, Math.min(DAY_DURATION - 0.01, saved.dayElapsed)) : 0;
       state.x = Number.isFinite(saved.x) ? saved.x : state.x;
       state.y = Number.isFinite(saved.y) ? saved.y : state.y;
       state.tool = ["hoe", "seed", "water", "hand"].includes(saved.tool) ? saved.tool : state.tool;
@@ -83,6 +89,7 @@
       state.weather = typeof saved.weather === "string" ? saved.weather : state.weather;
       state.harvested = Number.isFinite(saved.harvested) ? saved.harvested : 0;
       state.questClaimed = Boolean(saved.questClaimed);
+      state.chickensFed = Boolean(saved.chickensFed);
       Object.assign(state.inventory, saved.inventory || {});
       for (const [key, value] of Object.entries(saved.plots || {})) {
         if (value && typeof value === "object") {
@@ -151,7 +158,36 @@
     return true;
   }
 
+  function nearChickenCoop() {
+    const [x, y] = cellAt(state.x, state.y);
+    return x >= 24 && x <= 32 && y >= 14 && y <= 23;
+  }
+
+  function feedChickens() {
+    if (!nearChickenCoop()) {
+      toast("Подойди к курятнику, чтобы покормить кур.");
+      return;
+    }
+    if (state.chickensFed) {
+      toast("Куры уже накормлены на сегодня.");
+      return;
+    }
+    if ((state.inventory.feed || 0) < 1) {
+      toast("Корм закончился — купи его в магазине.");
+      return;
+    }
+    state.inventory.feed--;
+    state.chickensFed = true;
+    updateUI();
+    save();
+    toast("Куры накормлены! Завтра будет 3 яйца 🐔");
+  }
+
   function act() {
+    if (nearChickenCoop()) {
+      feedChickens();
+      return;
+    }
     const plot = nearPlot();
     if (!plot) {
       toast("Подойди ближе к грядке.");
@@ -227,6 +263,8 @@
 
   function nextDay() {
     state.day++;
+    state.dayElapsed = 0;
+    state.lastCountdown = null;
     state.energy = 100;
     const roll = (state.day * 7) % 5;
     state.weather = roll === 0 ? "Дождь" : roll === 1 ? "Ветер" : "Ясно";
@@ -234,10 +272,15 @@
       if (plot.crop && (plot.watered || state.weather === "Дождь")) plot.growth++;
       plot.watered = false;
     }
-    state.inventory.egg = (state.inventory.egg || 0) + 1;
+    const laidEggs = state.chickensFed;
+    if (laidEggs) {
+      state.inventory.egg = (state.inventory.egg || 0) + 3;
+    }
+    state.chickensFed = false;
     updateUI();
     save();
-    toast(state.weather === "Дождь" ? "Доброе утро! Дождь полил грядки, курица снесла яйцо 🌧🥚" : "Доброе утро! Курица снесла яйцо 🥚");
+    const chickenMessage = laidEggs ? "Куры снесли 3 яйца 🥚" : "Покорми кур у курятника, чтобы они снесли яйца.";
+    toast(state.weather === "Дождь" ? `Доброе утро! Дождь полил грядки. ${chickenMessage} 🌧` : `Доброе утро! ${chickenMessage}`);
   }
 
   function featuredCrop() {
@@ -249,6 +292,7 @@
     document.getElementById("energy").textContent = state.energy;
     const season = state.day <= 28 ? "Весна" : state.day <= 56 ? "Лето" : state.day <= 84 ? "Осень" : "Зима";
     document.getElementById("season").textContent = `${season} · День ${state.day}`;
+    updateDayTimer();
     document.getElementById("weather").textContent = `${state.weather === "Дождь" ? "🌧" : state.weather === "Ветер" ? "🍃" : "☀"} ${state.weather}`;
     const cropId = state.selectedCrop;
     const crop = crops[cropId];
@@ -266,7 +310,18 @@
     document.getElementById("marketEvent").textContent = `🧺 Рынок недели · ${featured.emoji} ${featured.name} продаётся на 50% дороже`;
     document.getElementById("hint").textContent =
       state.questClaimed ? "Цель выполнена — собирай и продавай урожай" : `Цель: собрать 3 растения (${state.harvested}/3)`;
+    document.getElementById("action").innerHTML =
+      nearChickenCoop() ? `🐔 ${state.chickensFed ? "Куры накормлены" : "Покормить кур"} <kbd>E</kbd>` : `Действие <kbd>E</kbd>`;
     document.getElementById("forecast").textContent = `Погода сегодня: ${state.weather.toLowerCase()}`;
+  }
+
+  function updateDayTimer() {
+    const remaining = Math.max(0, Math.ceil(DAY_DURATION - state.dayElapsed));
+    const minutes = Math.floor(remaining / 60);
+    const seconds = remaining % 60;
+    document.getElementById("dayTimer").textContent =
+      `Новый день через ${String(minutes).padStart(2, "0")}:${String(seconds).padStart(2, "0")}`;
+    state.lastCountdown = remaining;
   }
 
   function drawTile(x, y, sx, sy) {
@@ -351,10 +406,18 @@
     ctx.strokeStyle = "#f0dfb0";
     ctx.lineWidth = 4;
     ctx.strokeRect(fx, fy, 6 * T, 7 * T);
-    ctx.fillStyle = "#fff";
-    ctx.fillRect(fx + 22, fy + 35, 14, 12);
-    ctx.fillStyle = "#e8a94b";
-    ctx.fillRect(fx + 32, fy + 31, 5, 5);
+    for (const [x, y] of [[26, 17], [29, 19], [27, 21]]) {
+      const cx = x * T - camX;
+      const cy = y * T - camY;
+      ctx.fillStyle = "#fffaf0";
+      ctx.fillRect(cx + 7, cy + 10, 17, 12);
+      ctx.fillStyle = "#e8a94b";
+      ctx.fillRect(cx + 20, cy + 12, 6, 4);
+      ctx.fillRect(cx + 12, cy + 22, 2, 4);
+      ctx.fillRect(cx + 19, cy + 22, 2, 4);
+      ctx.fillStyle = "#d9775a";
+      ctx.fillRect(cx + 12, cy + 7, 5, 4);
+    }
 
     for (const [x, y, symbol] of sites) {
       const sx = x * T - camX;
@@ -398,23 +461,38 @@
   }
 
   function move(dt) {
+    const wasNearCoop = nearChickenCoop();
     let dx = (state.keys.right ? 1 : 0) - (state.keys.left ? 1 : 0);
     let dy = (state.keys.down ? 1 : 0) - (state.keys.up ? 1 : 0);
-    if (!dx && !dy) return;
+    if (Math.hypot(state.joystick.x, state.joystick.y) > 0) {
+      dx = state.joystick.x;
+      dy = state.joystick.y;
+    }
+    const inputLength = Math.hypot(dx, dy);
+    if (!inputLength) return;
     const length = Math.hypot(dx, dy);
     const speed = state.sprinting || state.keys.sprint ? 175 : 115;
-    dx = (dx / length) * speed * dt;
-    dy = (dy / length) * speed * dt;
+    const scale = Math.min(1, inputLength) / length * speed * dt;
+    dx *= scale;
+    dy *= scale;
     const nextX = state.x + dx;
     const nextY = state.y + dy;
     if (!isBlocked(nextX, state.y)) state.x = nextX;
     if (!isBlocked(state.x, nextY)) state.y = nextY;
+    if (wasNearCoop !== nearChickenCoop()) updateUI();
   }
 
   function loop(time) {
     const dt = Math.min(0.04, (time - state.last) / 1000 || 0);
     state.last = time;
     move(dt);
+    state.dayElapsed += dt;
+    if (state.dayElapsed >= DAY_DURATION) {
+      nextDay();
+    } else {
+      const countdown = Math.ceil(DAY_DURATION - state.dayElapsed);
+      if (countdown !== state.lastCountdown) updateDayTimer();
+    }
     draw();
     requestAnimationFrame(loop);
   }
@@ -439,7 +517,8 @@
       carrot: "Морковь",
       strawberry_seed: "Семена клубники",
       strawberry: "Клубника",
-      egg: "Яйцо"
+      egg: "Яйцо",
+      feed: "Корм для кур"
     };
     for (const [id, count] of Object.entries(state.inventory)) {
       const row = document.createElement("div");
@@ -484,6 +563,22 @@
       };
       seedShop.append(button);
     }
+    const feedButton = document.createElement("button");
+    feedButton.type = "button";
+    feedButton.className = "seed-button";
+    feedButton.disabled = state.coins < 4;
+    feedButton.title = feedButton.disabled ? "Нужно 4 монеты" : "Корм на один день для всех кур";
+    feedButton.innerHTML = `🌾<small>Корм для кур<br>4 монеты</small>`;
+    feedButton.onclick = () => {
+      if (state.coins < 4) return;
+      state.coins -= 4;
+      state.inventory.feed = (state.inventory.feed || 0) + 1;
+      updateUI();
+      save();
+      showShop();
+      toast("Куплен корм для кур 🐔");
+    };
+    seedShop.append(feedButton);
     document.getElementById("shopModal").classList.remove("hidden");
   }
 
@@ -528,22 +623,48 @@
     });
   });
 
-  document.querySelectorAll("[data-dir]").forEach(button => {
-    const direction = button.dataset.dir;
-    const start = event => {
-      event.preventDefault();
-      state.keys[direction] = true;
-      button.setPointerCapture?.(event.pointerId);
-    };
-    const stop = () => {
-      state.keys[direction] = false;
-    };
-    button.addEventListener("pointerdown", start);
-    ["pointerup", "pointercancel", "lostpointercapture"].forEach(eventName => button.addEventListener(eventName, stop));
+  const joystick = document.getElementById("joystick");
+  const joystickThumb = document.getElementById("joystickThumb");
+  let joystickPointer = null;
+  function resetJoystick() {
+    joystickPointer = null;
+    state.joystick.x = 0;
+    state.joystick.y = 0;
+    joystickThumb.style.transform = "translate(-50%, -50%)";
+  }
+  function updateJoystick(event) {
+    const rect = joystick.getBoundingClientRect();
+    const radius = rect.width / 2 - joystickThumb.offsetWidth / 2;
+    const rawX = (event.clientX - (rect.left + rect.width / 2)) / radius;
+    const rawY = (event.clientY - (rect.top + rect.height / 2)) / radius;
+    const magnitude = Math.hypot(rawX, rawY);
+    if (!magnitude) {
+      resetJoystick();
+      return;
+    }
+    const limited = Math.min(1, magnitude);
+    const deadzone = 0.16;
+    const strength = limited <= deadzone ? 0 : (limited - deadzone) / (1 - deadzone);
+    state.joystick.x = rawX / magnitude * strength;
+    state.joystick.y = rawY / magnitude * strength;
+    joystickThumb.style.transform =
+      `translate(calc(-50% + ${(rawX / magnitude) * limited * radius}px), calc(-50% + ${(rawY / magnitude) * limited * radius}px))`;
+  }
+  joystick.addEventListener("pointerdown", event => {
+    event.preventDefault();
+    joystickPointer = event.pointerId;
+    joystick.setPointerCapture(event.pointerId);
+    updateJoystick(event);
+  });
+  joystick.addEventListener("pointermove", event => {
+    if (event.pointerId === joystickPointer) updateJoystick(event);
+  });
+  ["pointerup", "pointercancel", "lostpointercapture"].forEach(eventName => {
+    joystick.addEventListener(eventName, resetJoystick);
   });
 
   document.getElementById("action").onclick = act;
-  document.getElementById("sleep").onclick = nextDay;
+  document.getElementById("skipDay").onclick = nextDay;
   document.getElementById("bag").onclick = showInventory;
   document.getElementById("shop").onclick = showShop;
   document.getElementById("cropPreview").onclick = showInventory;
@@ -564,10 +685,10 @@
   });
 
   const movementKeys = {
-    ArrowUp: "up", w: "up", W: "up",
-    ArrowDown: "down", s: "down", S: "down",
-    ArrowLeft: "left", a: "left", A: "left",
-    ArrowRight: "right", d: "right", D: "right"
+    w: "up", W: "up",
+    s: "down", S: "down",
+    a: "left", A: "left",
+    d: "right", D: "right"
   };
 
   window.addEventListener("keydown", event => {
@@ -590,7 +711,6 @@
     if (toolNumber >= 1 && toolNumber <= tools.length) chooseTool(tools[toolNumber - 1]);
     if (event.key.toLowerCase() === "b") showInventory();
     if (event.key.toLowerCase() === "m") showShop();
-    if (event.key.toLowerCase() === "n") nextDay();
   });
   window.addEventListener("keyup", event => {
     if (movementKeys[event.key]) state.keys[movementKeys[event.key]] = false;
@@ -598,6 +718,7 @@
   });
   window.addEventListener("blur", () => {
     state.keys = {};
+    resetJoystick();
   });
   document.addEventListener("visibilitychange", () => {
     if (document.hidden) save();
