@@ -14,23 +14,22 @@
   <div class="top-status"><span class="weather-chip" id="weather">☀ Ясно</span><div class="resources"><span>🪙 <b id="coins">80</b></span><span>⚡ <b id="energy">100</b></span></div><button id="skipDay" class="debug-day" title="Тест: пропустить день" aria-label="Тест: пропустить день">⏭</button></div>
 </header>
 <main class="scene-wrap">
- <canvas id="world" width="480" height="640" aria-label="Игровой мир Cozy Valley"></canvas>
+ <canvas id="world" width="480" height="640" tabindex="0" aria-label="Игровой мир Cozy Valley. Нажми на грядку, курятник или магазин для действия."></canvas>
  <button class="crop-preview" id="cropPreview" aria-label="Открыть рюкзак и посмотреть выбранную культуру">
    <span class="preview-icon" id="previewIcon">🥬</span>
    <span class="preview-copy"><b id="previewName">Репа</b><small id="previewDetails">3 дня · 12 монет</small><span class="preview-progress"><i id="previewProgress"></i></span></span>
    <span class="preview-arrow">›</span>
  </button>
+ <div class="camera-controls" role="group" aria-label="Масштаб обзора">
+  <button id="zoomOut" aria-label="Отдалить обзор">−</button>
+  <span id="zoomLevel">100%</span>
+  <button id="zoomIn" aria-label="Приблизить обзор">+</button>
+ </div>
  <div class="market-banner" id="marketEvent">🧺 Рынок недели</div>
  <div class="toast" id="toast"></div>
- <div class="hint" id="hint">Собери 3 урожая · WASD или джойстик — движение</div>
+ <div class="hint" id="hint">Нажми на объект: грядка, курятник или торговая лавка</div>
 </main>
 <nav class="toolbar">
- <div class="tools">
-  <button class="tool active" data-tool="hoe" aria-label="Мотыга, клавиша 1">⛏<small>Мотыга <kbd>1</kbd></small></button>
-  <button class="tool" data-tool="seed" aria-label="Семена, клавиша 2">🌱<small>Семена <kbd>2</kbd></small></button>
-  <button class="tool" data-tool="water" aria-label="Лейка, клавиша 3">💧<small>Лейка <kbd>3</kbd></small></button>
-  <button class="tool" data-tool="hand" aria-label="Сбор, клавиша 4">🖐<small>Сбор <kbd>4</kbd></small></button>
- </div>
  <div class="bottomrow">
   <div class="movement-controls">
    <div id="joystick" class="joystick" role="application" aria-label="Виртуальный джойстик для движения">
@@ -46,6 +45,7 @@
  </div>
 </nav>
 </div>
+<div class="modal hidden" id="seedModal"><section class="panel"><button class="close" data-close aria-label="Закрыть">✕</button><h2>🌱 Что посадим?</h2><p class="muted" id="seedHelp">Выбери культуру для грядки.</p><div id="seedChoices" class="seed-shop"></div><button id="shopFromSeeds" class="primary">Купить семена</button></section></div>
 <div class="modal hidden" id="inventoryModal"><section class="panel"><button class="close" data-close aria-label="Закрыть">✕</button><h2>🎒 Рюкзак</h2><div id="cropPicker" class="crop-picker" aria-label="Выбор культуры"></div><div id="inventory"></div><p class="muted">Урожай можно продать через торговую корзину у дома.</p><button id="sell" class="primary">Продать урожай</button></section></div>
 <div class="modal hidden" id="shopModal"><section class="panel"><button class="close" data-close aria-label="Закрыть">✕</button><h2>🧺 Магазин семян</h2><div id="seedShop" class="seed-shop"></div><p class="muted" id="forecast">Погода сегодня: ясно</p><button id="sell2" class="primary">Продать весь урожай</button></section></div>
 <script src="game.js"></script>

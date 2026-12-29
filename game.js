@@ -23,8 +23,8 @@
     day: 1,
     dayElapsed: 0,
     lastCountdown: null,
-    tool: "hoe",
     selectedCrop: "turnip",
+    cameraZoom: 1,
     inventory: { turnip_seed: 8, turnip: 0, carrot_seed: 0, carrot: 0, strawberry_seed: 0, strawberry: 0, egg: 0, feed: 2 },
     plots: {},
     keys: {},
@@ -37,6 +37,8 @@
     questClaimed: false,
     chickensFed: false
   };
+  let pendingPlotKey = null;
+  let hoveredWorldCell = null;
 
   const plotCells = [];
   for (let y = 7; y < 12; y++) {
@@ -44,6 +46,21 @@
   }
   for (let y = 17; y < 22; y++) {
     for (let x = 17; x < 23; x++) plotCells.push([x, y]);
+  }
+
+  function cameraView() {
+    const scale = Math.min(canvas.width / 480, canvas.height / 640) * state.cameraZoom;
+    const viewWidth = canvas.width / scale;
+    const viewHeight = canvas.height / scale;
+    const cameraX = Math.max(0, Math.min(W * T - viewWidth, state.x - viewWidth / 2));
+    const cameraY = Math.max(0, Math.min(H * T - viewHeight, state.y - viewHeight / 2));
+    return { scale, viewWidth, viewHeight, cameraX, cameraY };
+  }
+
+  function setCameraZoom(zoom) {
+    state.cameraZoom = Math.max(0.75, Math.min(1.5, Math.round(zoom * 100) / 100));
+    updateUI();
+    save();
   }
 
   for (const [x, y] of plotCells) {
@@ -84,7 +101,7 @@
       state.dayElapsed = Number.isFinite(saved.dayElapsed) ? Math.max(0, Math.min(DAY_DURATION - 0.01, saved.dayElapsed)) : 0;
       state.x = Number.isFinite(saved.x) ? saved.x : state.x;
       state.y = Number.isFinite(saved.y) ? saved.y : state.y;
-      state.tool = ["hoe", "seed", "water", "hand"].includes(saved.tool) ? saved.tool : state.tool;
+      state.cameraZoom = Number.isFinite(saved.cameraZoom) ? Math.max(0.75, Math.min(1.5, saved.cameraZoom)) : state.cameraZoom;
       state.selectedCrop = crops[saved.selectedCrop] ? saved.selectedCrop : "turnip";
       state.weather = typeof saved.weather === "string" ? saved.weather : state.weather;
       state.harvested = Number.isFinite(saved.harvested) ? saved.harvested : 0;
@@ -163,8 +180,8 @@
     return x >= 24 && x <= 32 && y >= 14 && y <= 23;
   }
 
-  function feedChickens() {
-    if (!nearChickenCoop()) {
+  function feedChickens(fromWorldClick = false) {
+    if (!fromWorldClick && !nearChickenCoop()) {
       toast("Подойди к курятнику, чтобы покормить кур.");
       return;
     }
@@ -183,6 +200,47 @@
     toast("Куры накормлены! Завтра будет 3 яйца 🐔");
   }
 
+  function interactPlot(plot) {
+    const p = plot.p;
+    if (!p.crop && !p.tilled) {
+      if (!spend(3)) return;
+      p.tilled = true;
+      updateUI();
+      save();
+      toast("Грядка подготовлена — выбери семена 🌱");
+    }
+    if (!p.crop) {
+      showSeedPicker(plot);
+      return;
+    }
+    const crop = crops[p.crop];
+    if (p.growth >= crop.days) {
+      state.inventory[p.crop] = (state.inventory[p.crop] || 0) + 1;
+      state.harvested++;
+      p.crop = null;
+      p.growth = 0;
+      p.watered = false;
+      const completedQuest = state.harvested >= 3 && !state.questClaimed;
+      if (completedQuest) {
+        state.questClaimed = true;
+        state.coins += 25;
+      }
+      updateUI();
+      save();
+      toast(completedQuest ? `Урожай ${crop.name}! Цель выполнена: +25 монет 🎉` : `Урожай: ${crop.name}! 🌾`);
+      return;
+    }
+    if (!p.watered) {
+      if (!spend(1)) return;
+      p.watered = true;
+      updateUI();
+      save();
+      toast(`Полито: ${crop.name} 💧`);
+      return;
+    }
+    toast(`${crop.name}: рост ${p.growth}/${crop.days} дней. Уже полито сегодня.`);
+  }
+
   function act() {
     if (nearChickenCoop()) {
       feedChickens();
@@ -190,76 +248,56 @@
     }
     const plot = nearPlot();
     if (!plot) {
-      toast("Подойди ближе к грядке.");
+      toast("Нажми на грядку, курятник или торговую лавку.");
       return;
     }
-    const p = plot.p;
-    if (state.tool === "hoe") {
-      if (p.crop) {
-        toast("Здесь уже что-то растёт.");
-        return;
-      }
-      if (!spend(3)) return;
-      p.tilled = true;
-      toast("Земля подготовлена!");
-    } else if (state.tool === "seed") {
-      if (p.crop) {
-        toast("На грядке уже растёт культура.");
-        return;
-      }
-      const cropId = state.selectedCrop;
-      const crop = crops[cropId];
-      if (!p.tilled) {
-        toast("Сначала обработай землю мотыгой.");
-        return;
-      }
-      if ((state.inventory[crop.seed] || 0) < 1) {
-        toast("Семена закончились.");
-        return;
-      }
-      if (!spend(2)) return;
-      state.inventory[crop.seed]--;
-      p.crop = cropId;
-      p.growth = 0;
-      p.watered = false;
-      toast(`Посажено: ${crop.name} 🌱`);
-    } else if (state.tool === "water") {
-      if (!p.crop) {
-        toast("Здесь нечего поливать.");
-        return;
-      }
-      if (p.watered) {
-        toast("Сегодня уже полито.");
-        return;
-      }
-      if (!spend(1)) return;
-      p.watered = true;
-      toast("Грядка полита 💧");
-    } else if (state.tool === "hand") {
-      if (!p.crop) {
-        toast("Здесь пока пусто.");
-        return;
-      }
-      const crop = crops[p.crop];
-      if (p.growth < crop.days) {
-        toast(`Ещё рано собирать! ${p.growth}/${crop.days}`);
-        return;
-      }
-      state.inventory[p.crop] = (state.inventory[p.crop] || 0) + 1;
-      state.harvested++;
-      p.crop = null;
-      p.growth = 0;
-      p.watered = false;
-      toast(`Урожай: ${crop.name}! 🌾`);
-      if (state.harvested >= 3 && !state.questClaimed) {
-        state.questClaimed = true;
-        state.coins += 25;
-        toast("Цель выполнена: +25 монет! 🎉");
-      }
-    }
-    updateUI();
-    save();
+    interactPlot(plot);
   }
+
+  function worldCellFromPointer(event) {
+    const rect = canvas.getBoundingClientRect();
+    const { scale, cameraX, cameraY } = cameraView();
+    const pixelX = (event.clientX - rect.left) * canvas.width / rect.width;
+    const pixelY = (event.clientY - rect.top) * canvas.height / rect.height;
+    return cellAt(cameraX + pixelX / scale, cameraY + pixelY / scale);
+  }
+
+  function interactWithWorldObject(event) {
+    const [x, y] = worldCellFromPointer(event);
+    const plot = state.plots[plotKey(x, y)];
+    if (plot) {
+      interactPlot({ x, y, p: plot });
+      return;
+    }
+    if (x >= 25 && x <= 31 && y >= 15 && y <= 21) {
+      feedChickens(true);
+      return;
+    }
+    if (x === 32 && y === 20) {
+      showShop();
+      return;
+    }
+    toast("Нажми на грядку, курятник или торговую лавку.");
+  }
+
+  canvas.addEventListener("click", interactWithWorldObject);
+  canvas.addEventListener("pointermove", event => {
+    const [x, y] = worldCellFromPointer(event);
+    const isInteractive =
+      Boolean(state.plots[plotKey(x, y)]) ||
+      (x >= 25 && x <= 31 && y >= 15 && y <= 21) ||
+      (x === 32 && y === 20);
+    hoveredWorldCell = isInteractive ? [x, y] : null;
+    canvas.style.cursor = isInteractive ? "pointer" : "default";
+  });
+  canvas.addEventListener("wheel", event => {
+    event.preventDefault();
+    setCameraZoom(state.cameraZoom + (event.deltaY < 0 ? 0.05 : -0.05));
+  }, { passive: false });
+  canvas.addEventListener("pointerleave", () => {
+    hoveredWorldCell = null;
+    canvas.style.cursor = "default";
+  });
 
   function nextDay() {
     state.day++;
@@ -294,6 +332,7 @@
     document.getElementById("season").textContent = `${season} · День ${state.day}`;
     updateDayTimer();
     document.getElementById("weather").textContent = `${state.weather === "Дождь" ? "🌧" : state.weather === "Ветер" ? "🍃" : "☀"} ${state.weather}`;
+    document.getElementById("zoomLevel").textContent = `${Math.round(state.cameraZoom * 100)}%`;
     const cropId = state.selectedCrop;
     const crop = crops[cropId];
     let bestGrowth = 0;
@@ -309,7 +348,7 @@
     const featured = crops[featuredCrop()];
     document.getElementById("marketEvent").textContent = `🧺 Рынок недели · ${featured.emoji} ${featured.name} продаётся на 50% дороже`;
     document.getElementById("hint").textContent =
-      state.questClaimed ? "Цель выполнена — собирай и продавай урожай" : `Цель: собрать 3 растения (${state.harvested}/3)`;
+      state.questClaimed ? "Цель готова · тапни грядку, кур или лавку" : `Урожай ${state.harvested}/3 · тапни грядку, кур или лавку`;
     document.getElementById("action").innerHTML =
       nearChickenCoop() ? `🐔 ${state.chickensFed ? "Куры накормлены" : "Покормить кур"} <kbd>E</kbd>` : `Действие <kbd>E</kbd>`;
     document.getElementById("forecast").textContent = `Погода сегодня: ${state.weather.toLowerCase()}`;
@@ -347,11 +386,7 @@
   }
 
   function draw() {
-    const scale = Math.min(canvas.width / 480, canvas.height / 640);
-    const vw = canvas.width / scale;
-    const vh = canvas.height / scale;
-    const camX = Math.max(0, Math.min(W * T - vw, state.x - vw / 2));
-    const camY = Math.max(0, Math.min(H * T - vh, state.y - vh / 2));
+    const { scale, viewWidth: vw, viewHeight: vh, cameraX: camX, cameraY: camY } = cameraView();
     ctx.setTransform(scale, 0, 0, scale, 0, 0);
     ctx.clearRect(0, 0, vw, vh);
 
@@ -448,6 +483,11 @@
       ctx.lineWidth = 2;
       ctx.strokeRect(plot.x * T - camX + 2, plot.y * T - camY + 2, 28, 28);
     }
+    if (hoveredWorldCell) {
+      ctx.strokeStyle = "#fff8d8";
+      ctx.lineWidth = 2;
+      ctx.strokeRect(hoveredWorldCell[0] * T - camX + 2, hoveredWorldCell[1] * T - camY + 2, 28, 28);
+    }
     ctx.setTransform(1, 0, 0, 1, 0, 0);
   }
 
@@ -502,6 +542,51 @@
     const density = Math.min(2, window.devicePixelRatio || 1);
     canvas.width = Math.round(rect.width * density);
     canvas.height = Math.round(rect.height * density);
+  }
+
+  function showSeedPicker(plot) {
+    pendingPlotKey = plotKey(plot.x, plot.y);
+    const choices = document.getElementById("seedChoices");
+    choices.innerHTML = "";
+    document.getElementById("seedHelp").textContent =
+      `Семена: ${Object.values(crops).reduce((total, crop) => total + (state.inventory[crop.seed] || 0), 0)} · посадка стоит 2 энергии`;
+    for (const [id, crop] of Object.entries(crops)) {
+      const count = state.inventory[crop.seed] || 0;
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "seed-button";
+      button.disabled = count < 1 || state.energy < 2;
+      button.setAttribute("aria-label", `${crop.name}, ${crop.days} дней, ${count} семян`);
+      button.innerHTML = `${crop.emoji}<small>${crop.name}<br>${crop.days} дн. · ${crop.price} 🪙<br>Семян: ${count}</small>`;
+      button.onclick = () => plantCropAt(id);
+      choices.append(button);
+    }
+    document.getElementById("seedModal").classList.remove("hidden");
+  }
+
+  function plantCropAt(cropId) {
+    const plot = state.plots[pendingPlotKey];
+    const crop = crops[cropId];
+    if (!plot || !crop || plot.crop || !plot.tilled) {
+      document.getElementById("seedModal").classList.add("hidden");
+      toast("Эта грядка больше недоступна.");
+      return;
+    }
+    if ((state.inventory[crop.seed] || 0) < 1) {
+      toast("Семена закончились — купи их в магазине.");
+      return;
+    }
+    if (!spend(2)) return;
+    state.inventory[crop.seed]--;
+    state.selectedCrop = cropId;
+    plot.crop = cropId;
+    plot.growth = 0;
+    plot.watered = false;
+    pendingPlotKey = null;
+    document.getElementById("seedModal").classList.add("hidden");
+    updateUI();
+    save();
+    toast(`Посажено: ${crop.name} 🌱`);
   }
 
   function showInventory() {
@@ -604,25 +689,6 @@
     toast(`Продано на ${total} монет!`);
   }
 
-  function chooseTool(tool) {
-    document.querySelectorAll(".tool").forEach(button => {
-      const active = button.dataset.tool === tool;
-      button.classList.toggle("active", active);
-      button.setAttribute("aria-pressed", String(active));
-    });
-    state.tool = tool;
-    save();
-  }
-
-  document.querySelectorAll(".tool").forEach(button => {
-    button.addEventListener("click", () => {
-      chooseTool(button.dataset.tool);
-      if (state.tool === "seed") {
-        toast(`Семена: ${crops[state.selectedCrop].name}`);
-      }
-    });
-  });
-
   const joystick = document.getElementById("joystick");
   const joystickThumb = document.getElementById("joystickThumb");
   let joystickPointer = null;
@@ -665,8 +731,14 @@
 
   document.getElementById("action").onclick = act;
   document.getElementById("skipDay").onclick = nextDay;
+  document.getElementById("zoomIn").onclick = () => setCameraZoom(state.cameraZoom + 0.1);
+  document.getElementById("zoomOut").onclick = () => setCameraZoom(state.cameraZoom - 0.1);
   document.getElementById("bag").onclick = showInventory;
   document.getElementById("shop").onclick = showShop;
+  document.getElementById("shopFromSeeds").onclick = () => {
+    document.getElementById("seedModal").classList.add("hidden");
+    showShop();
+  };
   document.getElementById("cropPreview").onclick = showInventory;
   document.getElementById("run").onclick = event => {
     state.sprinting = !state.sprinting;
@@ -702,13 +774,12 @@
       event.preventDefault();
     }
     if (event.key === "Shift") state.keys.sprint = true;
+    if (event.key === "+" || event.key === "=") setCameraZoom(state.cameraZoom + 0.1);
+    if (event.key === "-") setCameraZoom(state.cameraZoom - 0.1);
     if (event.key === " " || event.key === "Enter" || event.key.toLowerCase() === "e") {
       event.preventDefault();
       act();
     }
-    const toolNumber = Number(event.key);
-    const tools = ["hoe", "seed", "water", "hand"];
-    if (toolNumber >= 1 && toolNumber <= tools.length) chooseTool(tools[toolNumber - 1]);
     if (event.key.toLowerCase() === "b") showInventory();
     if (event.key.toLowerCase() === "m") showShop();
   });
@@ -730,7 +801,6 @@
     const key = plotKey(x, y);
     if (!state.plots[key]) state.plots[key] = { tilled: true, crop: null, growth: 0, watered: false };
   }
-  chooseTool(state.tool);
   updateUI();
   resize();
   window.addEventListener("resize", resize);
